@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Ambiente de execucao (dev = Petstore em container)"
+        required: true
+        default: dev
+        type: choice
+        options: [ dev, hml, prod ]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api-tests:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [ api-java, api-java-cucumber ]
+
+    # Petstore isolado por job: massa de dados limpa e sem dependencia da instancia publica
+    services:
+      petstore:
+        image: swaggerapi/petstore3:unstable
+        ports:
+          - 8080:8080
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+
+    env:
+      TEST_ENV: ${{ github.event.inputs.env || 'dev' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: ${{ matrix.project }}/pom.xml
+
+      - name: Wait for Petstore
+        if: env.TEST_ENV == 'dev'
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/api/v3/openapi.json > /dev/null; then
+              echo "Petstore is up"; exit 0
+            fi
+            echo "Waiting for Petstore... ($i)"; sleep 2
+          done
+          echo "Petstore did not start in time"; exit 1
+
+      - name: Run tests
+        run: mvn -B -ntp clean test -Denv=${{ env.TEST_ENV }}
+
+      - name: Generate Allure report
+        if: always()
+        run: mvn -B -ntp allure:report
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-${{ matrix.project }}
+          path: ${{ matrix.project }}/target/site/allure-maven-plugin
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-${{ matrix.project }}
+          path: ${{ matrix.project }}/target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 14
