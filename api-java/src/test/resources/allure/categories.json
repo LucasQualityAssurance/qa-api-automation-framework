@@ -1,0 +1,42 @@
+[
+  {
+    "name": "API indisponivel",
+    "description": "A API nao estava no ar durante a execucao (health check ou conexao recusada).",
+    "messageRegex": "(?s).*(API indisponivel|Connection refused|UnknownHost).*",
+    "matchedStatuses": ["broken", "failed"]
+  },
+  {
+    "name": "Erro no servidor (5xx)",
+    "description": "A API respondeu com status 5xx.",
+    "messageRegex": "(?s).*but was <5\d\d>.*",
+    "matchedStatuses": ["broken", "failed"]
+  },
+  {
+    "name": "Status HTTP inesperado",
+    "description": "A API respondeu com um status diferente do esperado.",
+    "messageRegex": "(?s).*Expected status code.*",
+    "matchedStatuses": ["broken", "failed"]
+  },
+  {
+    "name": "Quebra de contrato (JSON Schema)",
+    "description": "A resposta nao respeita o JSON Schema definido a partir do openapi.yaml.",
+    "messageRegex": "(?s).*(schema|Schema).*",
+    "matchedStatuses": ["broken", "failed"]
+  },
+  {
+    "name": "SLA de tempo de resposta",
+    "description": "A resposta excedeu o timeout configurado para o ambiente.",
+    "messageRegex": "(?s).*(response time|Read timed out|SocketTimeout).*",
+    "matchedStatuses": ["broken", "failed"]
+  },
+  {
+    "name": "Divergencia de dados",
+    "description": "Assert de valor de campo falhou (dados retornados diferentes do esperado).",
+    "matchedStatuses": ["failed"]
+  },
+  {
+    "name": "Erro de automacao",
+    "description": "Excecao no codigo de teste (nao relacionada a uma validacao).",
+    "matchedStatuses": ["broken"]
+  }
+]
