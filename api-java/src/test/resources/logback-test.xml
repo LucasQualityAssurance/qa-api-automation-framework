@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Configuracao de log da execucao dos testes.
+  - Console: acompanhamento em tempo real (IDE / pipeline)
+  - Arquivo: target/logs/execucao.log (artefato para o CI)
+  O MDC "teste" identifica qual teste gerou cada linha (util na execucao paralela).
+  Nivel ajustavel via -Dlog.level=DEBUG (exibe headers das requisicoes).
+-->
+<configuration>
+
+    <property name="LOG_DIR" value="${logs.directory:-target/logs}"/>
+    <property name="LOG_LEVEL" value="${log.level:-INFO}"/>
+    <property name="PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{teste:-setup}] %logger{0} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+        <file>${LOG_DIR}/execucao.log</file>
+        <append>false</append>
+        <encoder>
+            <pattern>${PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- Bibliotecas de terceiros apenas em WARN para nao poluir o log -->
+    <logger name="org.apache.http" level="WARN"/>
+    <logger name="io.restassured" level="WARN"/>
+    <logger name="io.qameta" level="WARN"/>
+
+    <logger name="br.com.petstore" level="${LOG_LEVEL}"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+    </root>
+</configuration>

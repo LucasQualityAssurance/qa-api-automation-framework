@@ -29,10 +29,13 @@
         <allure.version>2.29.1</allure.version>
         <aspectj.version>1.9.22.1</aspectj.version>
         <slf4j.version>2.0.16</slf4j.version>
+        <logback.version>1.5.12</logback.version>
 
         <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
         <allure-maven.version>2.15.2</allure-maven.version>
+        <!-- Versao do gerador do relatorio (allure-commandline), independente da lib allure-java -->
+        <allure-report.version>2.32.0</allure-report.version>
     </properties>
 
     <dependencyManagement>
@@ -80,11 +83,16 @@
             <artifactId>allure-rest-assured</artifactId>
         </dependency>
 
-        <!-- Log -->
+        <!-- Log: SLF4J (API) + Logback (console e arquivo) -->
         <dependency>
             <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-simple</artifactId>
+            <artifactId>slf4j-api</artifactId>
             <version>${slf4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+            <version>${logback.version}</version>
         </dependency>
 
         <!-- Testes -->
@@ -132,6 +140,7 @@
                     <systemPropertyVariables>
                         <env>${env}</env>
                         <allure.results.directory>${project.build.directory}/allure-results</allure.results.directory>
+                        <logs.directory>${project.build.directory}/logs</logs.directory>
                     </systemPropertyVariables>
                 </configuration>
                 <dependencies>
@@ -148,7 +157,7 @@
                 <artifactId>allure-maven</artifactId>
                 <version>${allure-maven.version}</version>
                 <configuration>
-                    <reportVersion>${allure.version}</reportVersion>
+                    <reportVersion>${allure-report.version}</reportVersion>
                     <resultsDirectory>${project.build.directory}/allure-results</resultsDirectory>
                 </configuration>
             </plugin>
