@@ -1,197 +1,158 @@
-# CI dos dois modulos (api-java e api-java-cucumber)
-#
-# 1. tests   : roda os dois projetos ao mesmo tempo (matrix), cada um com um Petstore proprio
-# 2. publish : junta os relatorios Allure e publica no GitHub Pages um painel com o resultado
-#              dos dois projetos (link no README). So publica a partir da branch main.
-
 name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
     inputs:
       env:
-        description: "Ambiente de execucao (dev = Petstore em container)"
+        description: 'Ambiente de execução (dev = Petstore em container na própria máquina do GitHub)'
         required: true
         default: dev
         type: choice
-        options: [ dev, hml, prod ]
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+        options: [dev, hml, prod]
 
 permissions:
   contents: read
 
-env:
-  PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+# Uma nova execução no mesmo branch cancela a anterior que ainda estiver rodando.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  tests:
-    name: ${{ matrix.project }}
+  testes:
+    name: ${{ matrix.modulo }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     strategy:
       fail-fast: false
       matrix:
-        project: [ api-java, api-java-cucumber ]
+        modulo: [api-java, api-java-cucumber]
 
-    # Petstore isolado por job: massa de dados limpa e sem dependencia da instancia publica
+    # Petstore isolado por job: massa de dados limpa e sem dependência da instância pública.
     services:
       petstore:
         image: swaggerapi/petstore3:unstable
         ports:
           - 8080:8080
 
-    defaults:
-      run:
-        working-directory: ${{ matrix.project }}
-
     env:
       TEST_ENV: ${{ github.event.inputs.env || 'dev' }}
 
     steps:
-      - name: Checkout
+      - name: Baixar o código
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Instalar o JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: '21'
           cache: maven
-          cache-dependency-path: ${{ matrix.project }}/pom.xml
+          cache-dependency-path: '${{ matrix.modulo }}/pom.xml'
 
-      - name: Wait for Petstore
+      - name: Aguardar o Petstore
         if: env.TEST_ENV == 'dev'
         run: |
           for i in $(seq 1 30); do
             if curl -sf http://localhost:8080/api/v3/openapi.json > /dev/null; then
-              echo "Petstore is up"; exit 0
+              echo "Petstore no ar"; exit 0
             fi
-            echo "Waiting for Petstore... ($i)"; sleep 2
+            echo "Aguardando o Petstore... ($i)"; sleep 2
           done
-          echo "Petstore did not start in time"; exit 1
+          echo "O Petstore não subiu a tempo"; exit 1
 
-      - name: Run tests
+      - name: Rodar os testes
+        working-directory: ${{ matrix.modulo }}
         run: mvn -B -ntp clean test -Denv=${{ env.TEST_ENV }}
 
-      # Recupera o historico do relatorio publicado para manter o grafico de tendencia do Allure
-      - name: Restore Allure history
+      - name: Gerar o relatório Allure
         if: always()
-        run: |
-          mkdir -p target/allure-results/history
-          for f in history.json history-trend.json duration-trend.json categories-trend.json retry-trend.json; do
-            curl -sf "${PAGES_URL}/${{ matrix.project }}/history/$f" -o "target/allure-results/history/$f" \
-              || echo "Sem historico anterior para $f"
-          done
-
-      - name: Generate Allure report
-        if: always()
+        working-directory: ${{ matrix.modulo }}
         run: mvn -B -ntp allure:report
 
-      - name: Test summary
-        if: always()
-        run: |
-          FILE=target/site/allure-maven-plugin/widgets/summary.json
-          if [ ! -f "$FILE" ]; then
-            echo "### ${{ matrix.project }}: relatorio Allure nao encontrado" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          {
-            echo "### ${{ matrix.project }} - ambiente \`${TEST_ENV}\`"
-            echo ""
-            echo "| Total | Aprovados | Falhas | Ignorados | Duracao |"
-            echo "|-------|-----------|--------|-----------|---------|"
-            jq -r '"| \(.statistic.total) | \(.statistic.passed) | \(.statistic.failed + .statistic.broken) | \(.statistic.skipped) | \(((.time.duration // 0) / 1000) | floor)s |"' "$FILE"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload Allure report
+      - name: Publicar o relatório Allure
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: allure-report-${{ matrix.project }}
-          path: ${{ matrix.project }}/target/site/allure-maven-plugin
-          if-no-files-found: ignore
+          name: allure-report-${{ matrix.modulo }}
+          path: ${{ matrix.modulo }}/target/site/allure-maven-plugin
           retention-days: 14
+          if-no-files-found: ignore
 
-      - name: Upload execution logs
+      - name: Publicar o relatório HTML do Cucumber
+        if: always() && matrix.modulo == 'api-java-cucumber'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cucumber-html-report
+          path: api-java-cucumber/target/cucumber-report/cucumber.html
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Publicar os logs da execução
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ matrix.project }}
-          path: ${{ matrix.project }}/target/logs
-          if-no-files-found: ignore
+          name: logs-${{ matrix.modulo }}
+          path: |
+            ${{ matrix.modulo }}/target/logs
+            ${{ matrix.modulo }}/target/surefire-reports
           retention-days: 14
-
-      - name: Upload Surefire reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: surefire-reports-${{ matrix.project }}
-          path: ${{ matrix.project }}/target/surefire-reports
           if-no-files-found: ignore
-          retention-days: 14
 
-  publish:
-    name: Publicar resultados
-    needs: tests
-    # Publica mesmo quando ha falhas nos testes, mas nunca a partir de pull requests
+  # Publica os relatórios no GitHub Pages: só na main, mesmo quando algum teste falha.
+  pages:
+    name: Publicar relatórios no GitHub Pages
+    needs: testes
     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
     permissions:
       pages: write
       id-token: write
-
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
 
     steps:
-      - name: Checkout
+      - name: Baixar o código
         uses: actions/checkout@v4
 
-      - name: Download Allure reports
+      - name: Baixar os relatórios
         uses: actions/download-artifact@v4
         with:
-          pattern: allure-report-*
-          path: artifacts
+          path: relatorios
+          pattern: '*-report*'
 
-      - name: Build results site
+      - name: Montar o site
         env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          COMMIT_SHA: ${{ github.sha }}
-          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
-          BRANCH: ${{ github.ref_name }}
-        run: bash .github/scripts/build-ci-site.sh artifacts site
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p site
+          cp .github/pages/index.html site/
+          if [ -d relatorios/allure-report-api-java ]; then
+            cp -r relatorios/allure-report-api-java site/api-java
+          fi
+          if [ -d relatorios/allure-report-api-java-cucumber ]; then
+            cp -r relatorios/allure-report-api-java-cucumber site/api-java-cucumber
+          fi
+          if [ -f relatorios/cucumber-html-report/cucumber.html ]; then
+            cp relatorios/cucumber-html-report/cucumber.html site/cucumber.html
+          fi
+          DATA=$(TZ=America/Sao_Paulo date '+%d/%m/%Y %H:%M')
+          sed -i "s|{{DATA}}|$DATA|; s|{{RUN}}|$RUN_ID|; s|{{REPO}}|$REPO|g" site/index.html
 
-      - name: Configure Pages
+      - name: Configurar o GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Pages artifact
+      - name: Enviar o site
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
-      - name: Deploy to GitHub Pages
+      - name: Publicar
         id: deploy
         uses: actions/deploy-pages@v4
-
-      - name: Results link
-        run: |
-          {
-            echo "### Resultados publicados"
-            echo ""
-            echo "${{ steps.deploy.outputs.page_url }}"
-          } >> "$GITHUB_STEP_SUMMARY"
