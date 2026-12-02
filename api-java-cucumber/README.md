@@ -4,6 +4,9 @@ Automação de testes da API [Swagger Petstore (OpenAPI 3.0)](https://github.com
 em **BDD** (Cucumber + Gherkin em português), com foco em cenários detalhados de **GET, PUT e DELETE**
 e logs completos de cada execução para facilitar a investigação de falhas.
 
+Faz parte do [QA API Automation Framework](../README.md). A versão sem BDD (JUnit 5) está em
+[`api-java`](../api-java).
+
 ## Stack
 
 | Ferramenta            | Uso                                                          |
@@ -97,12 +100,31 @@ Aguarde o log `Started Server` e confirme em http://localhost:8080/api/v3/pet/1.
 docker run -d --name petstore -p 8080:8080 swaggerapi/petstore3:unstable
 ```
 
+Para desligar: `Ctrl+C` no terminal do servidor (opção 1) ou `docker rm -f petstore` (opção 2).
+
 > Se a API não estiver no ar, a execução é interrompida logo no início com a mensagem
 > `API indisponivel em http://localhost:8080`, em vez de gerar um erro de conexão por cenário.
 > Se ela estiver no ar mas respondendo HTTP 5xx, o log mostra `API DEGRADADA` antes dos cenários.
 >
 > A instância pública (`hml`/`prod`) tem estado compartilhado e costuma retornar HTTP 500
 > em operações de escrita de pet e user. Use o ambiente `dev` como padrão.
+
+## Primeira execução (passo a passo)
+
+1. Confira o ambiente: `java -version` e `mvn -version` devem mostrar o **Java 21**.
+2. Ligue o Petstore (opção 1 ou 2 acima) e confirme que http://localhost:8080/api/v3/pet/1 retorna um JSON.
+3. Em outro terminal, entre nesta pasta: `cd qa-api-automation-framework/api-java-cucumber`.
+4. (Opcional) Valide se todos os passos das features têm implementação, sem chamar a API:
+   `mvn test -Dcucumber.execution.dry-run=true`.
+5. Rode os cenários: `mvn clean test`.
+6. Confira o fechamento da execução no console, que traz o total de cenários aprovados e reprovados:
+   ```
+   EXECUCAO FINALIZADA em ... ms | Cenarios: 26 | Aprovados: 26 | Reprovados: 0 | Outros: 0
+   ```
+   Se `Cenarios: 0` aparecer junto com `API indisponivel`, a API não estava no ar (volte ao passo 2).
+7. Abra o relatório: `mvn allure:serve`.
+8. Se algum cenário falhar, abra o log dele em `target/logs/cenarios/` (o nome começa com `FAILED_`)
+   e veja a seção [Solução de problemas](#solução-de-problemas).
 
 ## Executar
 
@@ -118,6 +140,13 @@ mvn test -Dcucumber.execution.dry-run=true             # valida se todos os pass
 ```
 
 Qualquer chave do arquivo de ambiente pode ser sobrescrita: `-Dbase.url=http://host:porta`.
+
+Pelo IntelliJ (com o Petstore no ar):
+
+- clique com o botão direito em `runners/CucumberRunnerTest` > **Run** para rodar todos os cenários; ou
+- use a aba **Maven** > **Lifecycle** > `test`; ou
+- com o plugin **Cucumber for Java** instalado, clique no ícone de execução ao lado de um `Cenario` na feature
+  para rodar só aquele cenário.
 
 ## Tags
 
@@ -167,7 +196,7 @@ O que é registrado:
 
 Cada linha traz o cenário no MDC (`[pet.feature:38]`), o que permite filtrar um cenário mesmo na execução paralela.
 
-Exemplo de cenário com falha:
+Exemplo de cenário com falha (execução no ambiente `hml`, em que a instância pública respondeu HTTP 500):
 
 ```
 INFO  Execucao - CENARIO INICIADO -> Consultar pet com ID inexistente retorna 404
@@ -195,6 +224,7 @@ mvn allure:serve              # gera e abre direto no navegador (servidor tempor
 ```
 
 > O HTML precisa ser servido por HTTP. Abrir o `index.html` direto pelo explorador mostra a página vazia.
+> Para abrir um relatório já gerado: `.allure/allure-2.32.0/bin/allure open target/site/allure-maven-plugin`.
 
 O relatório traz:
 
@@ -205,6 +235,34 @@ O relatório traz:
 - **Categories**: falhas classificadas por tipo (API indisponível, 5xx, status inesperado, contrato, SLA, dados).
 
 O Cucumber também gera `target/cucumber-report/cucumber.html` e `cucumber.json`.
+
+## CI
+
+O workflow [`ci.yml`](../.github/workflows/ci.yml) roda este módulo a cada `push`/`pull_request` na `main`,
+em paralelo com o `api-java`, usando um Petstore próprio em container. Os relatórios Allure e Surefire ficam
+disponíveis como artefatos da execução.
+
+## Anatomia de um cenário
+
+Trecho real do `pet.feature`, com anotações (as setas `←` não fazem parte do arquivo):
+
+```gherkin
+# language: pt                       ← obrigatório: habilita as palavras-chave em português
+@pet                                 ← tag da feature: vale para todos os cenários do arquivo
+Funcionalidade: Pet - consulta, atualizacao e remocao
+
+  @smoke @severity=blocker           ← filtro de execução e severidade no Allure
+  Cenario: Consultar pet por ID validando contrato e todos os campos
+    Dado que existe um pet cadastrado com status "pending"      ← prepara a massa (e registra para limpeza)
+    Quando consulto o pet pelo ID                               ← executa a ação e guarda a resposta
+    Entao o status da resposta deve ser 200                     ← valida (passo comum, CommonSteps)
+    E a resposta deve estar no formato JSON
+    E a resposta deve respeitar o contrato "pet-schema.json"    ← valida o JSON Schema
+    E os dados do pet retornado devem ser iguais aos cadastrados
+```
+
+Os passos genéricos (status, formato, contrato, mensagem) ficam em `CommonSteps` e servem para qualquer recurso.
+Os passos específicos ficam em `PetSteps`, `StoreSteps` e `UserSteps`.
 
 ## Como adicionar um novo cenário
 
@@ -217,3 +275,23 @@ O Cucumber também gera `target/cucumber-report/cucumber.html` e `cucumber.json`
      e use `ctx.exigirSucesso(...)`;
    - `Quando`: execute a ação e guarde a resposta com `ctx.registrarResposta("METODO /rota", response)`;
    - `Entao`: valide a resposta do contexto com `SoftAssertions` e registre no log os valores relevantes.
+5. Rode só a feature alterada (`mvn clean test -Dcucumber.features=classpath:features/pet.feature`)
+   e confira o log do cenário em `target/logs/cenarios/` e o Allure.
+
+> Dica: ao rodar o `dry-run` com um passo novo, o Cucumber imprime o esqueleto do método (snippet em camelCase)
+> pronto para colar na classe de steps.
+
+## Solução de problemas
+
+| Sintoma | Causa | Solução |
+|---|---|---|
+| `API indisponivel em http://localhost:8080` e `Cenarios: 0` | o Petstore não está ligado | ligue o Petstore (ver [Pré-requisitos](#pré-requisitos)) |
+| `API DEGRADADA` no início do log | a API está no ar, mas respondendo 5xx | reinicie o Petstore; na instância pública, use `dev` |
+| `Undefined step` / passo sem implementação | o texto do passo na feature não bate com nenhum step | rode o `dry-run` e implemente o snippet sugerido |
+| Palavras-chave (`Dado`, `Quando`) não reconhecidas | falta `# language: pt` na primeira linha da feature | adicione a linha |
+| Cenários `@inventario` com quantidades erradas | outra execução usando o mesmo Petstore ao mesmo tempo | rode uma execução por vez no ambiente `dev` |
+| Porta 8080 ocupada ao ligar o Petstore | já existe um servidor rodando | encerre o processo da porta 8080 ([como fazer](../README.md#6-desligar-o-petstore)) |
+| `release version 21 not supported` | o Maven está usando outro Java | ajuste o `JAVA_HOME` para o JDK 21 |
+| Relatório Allure vazio | `index.html` aberto direto pelo explorador | use `mvn allure:serve` |
+
+Mais casos no [README principal](../README.md#solução-de-problemas).
