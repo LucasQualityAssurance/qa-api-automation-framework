@@ -30,10 +30,10 @@ rodar os testes, ler os resultados e resolver os problemas mais comuns. Os detal
 
 ## Projetos
 
-| Status | Projeto | Stack | Descrição |
+| Projeto | Stack | Descrição | Status |
 |---|---|---|---|
-| ✅ Pronto | [`api-java`](api-java) | REST Assured + JUnit 5 + Allure | 13 testes positivos, negativos, de borda e de contrato (JSON Schema) |
-| ✅ Pronto | [`api-java-cucumber`](api-java-cucumber) | REST Assured + Cucumber + Allure | 26 cenários em Gherkin (português) cobrindo os mesmos fluxos, com log por cenário |
+| [`api-java`](api-java) | REST Assured + JUnit 5 + Allure | 13 testes positivos, negativos, de borda e de contrato (JSON Schema) | ✅ Pronto |
+| [`api-java-cucumber`](api-java-cucumber) | REST Assured + Cucumber + Allure | 26 cenários em Gherkin (português) cobrindo os mesmos fluxos, com log por cenário | ✅ Pronto |
 
 Os dois projetos compartilham a mesma arquitetura (clients, specs, models, factories e schemas) e focam
 em cenários detalhados de **GET, PUT e DELETE**. A diferença está na forma de escrever os testes:
