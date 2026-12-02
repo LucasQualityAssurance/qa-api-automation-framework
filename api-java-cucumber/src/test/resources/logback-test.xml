@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Configuracao de log da execucao dos testes.
+  - Console: acompanhamento em tempo real (IDE / pipeline)
+  - Arquivo: target/logs/execucao.log (execucao completa, artefato para o CI)
+  - Por cenario: target/logs/cenarios/<STATUS>_<feature>-<linha>_<cenario>.log,
+    tambem anexado no Allure e no HTML do Cucumber como "Log do cenario"
+  O MDC "cenario" (arquivo.feature:linha) identifica qual cenario gerou cada linha,
+  o que permite rastrear a execucao paralela.
+  Nivel ajustavel via -Dlog.level=DEBUG (exibe headers das requisicoes e stack trace das falhas).
+-->
+<configuration>
+
+    <property name="LOG_DIR" value="${logs.directory:-target/logs}"/>
+    <property name="LOG_LEVEL" value="${log.level:-INFO}"/>
+    <property name="PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [%X{cenario:-execucao}] %logger{0} - %msg%n"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+        <file>${LOG_DIR}/execucao.log</file>
+        <append>false</append>
+        <encoder>
+            <pattern>${PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- Log isolado de cada cenario (anexado ao relatorio e gravado em target/logs/cenarios) -->
+    <appender name="CENARIO" class="br.com.petstore.logging.ScenarioLogAppender">
+        <layout class="ch.qos.logback.classic.PatternLayout">
+            <pattern>%d{HH:mm:ss.SSS} %-5level %logger{0} - %msg%n%ex</pattern>
+        </layout>
+    </appender>
+
+    <!-- Bibliotecas de terceiros apenas em WARN para nao poluir o log -->
+    <logger name="org.apache.http" level="WARN"/>
+    <logger name="io.restassured" level="WARN"/>
+    <logger name="io.qameta" level="WARN"/>
+    <logger name="io.cucumber" level="WARN"/>
+
+    <logger name="br.com.petstore" level="${LOG_LEVEL}"/>
+    <logger name="Execucao" level="${LOG_LEVEL}"/>
+    <logger name="Contexto" level="${LOG_LEVEL}"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+        <appender-ref ref="CENARIO"/>
+    </root>
+</configuration>
