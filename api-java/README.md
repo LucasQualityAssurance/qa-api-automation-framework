@@ -3,6 +3,9 @@
 Automação de testes da API [Swagger Petstore (OpenAPI 3.0)](https://github.com/swagger-api/swagger-petstore),
 100% em Java e sem BDD, com foco em cenários detalhados de **GET, PUT e DELETE**.
 
+Faz parte do [QA API Automation Framework](../README.md). Os mesmos fluxos em BDD estão em
+[`api-java-cucumber`](../api-java-cucumber).
+
 ## Stack
 
 | Ferramenta            | Uso                                                     |
@@ -85,11 +88,30 @@ Aguarde o log `Started Server` e confirme em http://localhost:8080/api/v3/pet/1.
 docker run -d --name petstore -p 8080:8080 swaggerapi/petstore3:unstable
 ```
 
+Para desligar: `Ctrl+C` no terminal do servidor (opção 1) ou `docker rm -f petstore` (opção 2).
+
 > Se a API não estiver no ar, a execução é interrompida logo no início com a mensagem
 > `API indisponivel em http://localhost:8080`, em vez de gerar um erro de conexão por teste.
 >
 > A instância pública (`hml`/`prod`) tem estado compartilhado e costuma retornar HTTP 500
 > em operações de escrita de pet e user. Use o ambiente `dev` como padrão.
+
+## Primeira execução (passo a passo)
+
+1. Confira o ambiente: `java -version` e `mvn -version` devem mostrar o **Java 21**.
+2. Ligue o Petstore (opção 1 ou 2 acima) e confirme que http://localhost:8080/api/v3/pet/1 retorna um JSON.
+3. Em outro terminal, entre nesta pasta: `cd qa-api-automation-framework/api-java`.
+4. Rode os testes: `mvn clean test`.
+5. Confira o resumo no fim do console. O esperado é algo como:
+   ```
+   [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+   [INFO] BUILD SUCCESS
+   ```
+6. Abra o relatório: `mvn allure:serve`.
+7. Se algo falhar, veja o log em `target/logs/execucao.log` e a seção [Solução de problemas](#solução-de-problemas).
+
+Pelo IntelliJ: clique com o botão direito em uma classe de `tests/` (ou na pasta `src/test/java`) > **Run**,
+ou use a aba **Maven** > **Lifecycle** > `test`. O Petstore precisa estar no ar.
 
 ## Executar
 
@@ -177,12 +199,69 @@ O relatório traz:
 
 Para manter o gráfico de tendência entre execuções, rode `mvn test` sem `clean`.
 
+## CI
+
+- [`ci.yml`](../.github/workflows/ci.yml): roda este módulo a cada `push`/`pull_request` na `main`, junto com o `api-java-cucumber`.
+- [`api-java.yml`](../.github/workflows/api-java.yml): pipeline dedicado, em stand-by. Roda manualmente pela aba
+  **Actions** (escolha de ambiente e tag `smoke`/`regressao`) ou chamado por outro workflow:
+
+  ```yaml
+  jobs:
+    api-java:
+      uses: ./.github/workflows/api-java.yml
+      with:
+        env: dev
+        groups: smoke
+  ```
+
+  Gera um resumo da execução (total, aprovados, falhas, ignorados e duração) e publica como artefatos
+  o relatório Allure, os resultados brutos, os logs e os relatórios do Surefire.
+
+## Anatomia de um teste
+
+Trecho real do `PetTest` (com comentários explicativos), mostrando o padrão seguido por todos os testes:
+
+```java
+@Test
+@org.junit.jupiter.api.Tag("regressao")             // filtro: -Dgroups=regressao (nome completo para não conflitar com o model Tag do pet)
+@Story("GET - Consulta de pet")                     // agrupamento no Allure
+@Severity(SeverityLevel.NORMAL)                     // severidade no Allure
+@DisplayName("GET - Deve rejeitar consultas invalidas com 404 e 400")
+void deveRejeitarConsultasInvalidas() {
+    etapa("GET /pet/{petId} com ID inexistente retorna 404", () -> {   // vira um step no Allure e uma linha no log
+        String corpo = petClient.buscarPorId(IdGenerator.idInexistente())  // client: sem URL montada no teste
+                .then().spec(ResponseSpecs.notFound())                     // status esperado + SLA de tempo
+                .extract().asString();
+        assertThat(corpo).contains(Messages.PET_NOT_FOUND);                // mensagem da API centralizada em constants
+    });
+}
+```
+
 ## Como adicionar um novo teste
 
-1. Se a rota for nova, adicione-a em `constants/Endpoints` e crie o método no client do recurso.
-2. Crie (ou reutilize) a massa em `factory/`, sempre com `IdGenerator.novoId()`.
-3. Na classe de teste (que estende `BaseTest`):
-   - registre a massa criada com `registrarPet` / `registrarPedido` / `registrarUsuario`;
-   - organize o fluxo com `etapa(...)` / `etapaComRetorno(...)`;
-   - valide a resposta com `ResponseSpecs` + JSON Schema, e os campos com `SoftAssertions`;
-   - anote com `@DisplayName` em português, `@Tag`, `@Story` e `@Severity`.
+1. **Rota**: se a rota for nova, adicione-a em `constants/Endpoints` e crie o método no client do recurso
+   (`PetClient`, `StoreClient` ou `UserClient`). O client só faz a chamada HTTP, sem asserts.
+2. **Massa**: crie (ou reutilize) o método em `factory/`, sempre com `IdGenerator.novoId()` para não colidir
+   com outros testes nem com os dados pré-carregados.
+3. **Teste**: na classe do recurso (que estende `BaseTest`):
+   - registre a massa criada com `registrarPet` / `registrarPedido` / `registrarUsuario`, para que seja removida
+     no fim do teste mesmo se ele falhar;
+   - organize o fluxo com `etapa(...)` (sem retorno) ou `etapaComRetorno(...)` (quando a etapa devolve um valor);
+   - valide status e tempo com `ResponseSpecs`, o contrato com JSON Schema e os campos com `SoftAssertions`
+     (assim todas as divergências aparecem de uma vez, e não só a primeira);
+   - anote com `@DisplayName` em português, `@Tag` (`smoke` ou `regressao`), `@Story` e `@Severity`.
+4. **Schema**: se a resposta tiver um formato novo, adicione o JSON Schema em `src/test/resources/schemas/`.
+5. **Validação**: rode só a classe (`mvn clean test -Dtest=PetTest`) e confira o log e o Allure.
+
+## Solução de problemas
+
+| Sintoma | Causa | Solução |
+|---|---|---|
+| `API indisponivel em http://localhost:8080` | o Petstore não está ligado | ligue o Petstore (ver [Pré-requisitos](#pré-requisitos)) |
+| Muitas falhas com HTTP 500 em `-Denv=hml` | instabilidade da instância pública | use o ambiente `dev` |
+| Porta 8080 ocupada ao ligar o Petstore | já existe um servidor rodando | encerre o processo da porta 8080 ([como fazer](../README.md#6-desligar-o-petstore)) |
+| `release version 21 not supported` | o Maven está usando outro Java | ajuste o `JAVA_HOME` para o JDK 21 |
+| Falha por SLA de tempo | máquina ou rede lenta | aumente o limite com `-Dtimeout.ms=30000` |
+| Relatório Allure vazio | `index.html` aberto direto pelo explorador | use `mvn allure:serve` |
+
+Mais casos no [README principal](../README.md#solução-de-problemas).
