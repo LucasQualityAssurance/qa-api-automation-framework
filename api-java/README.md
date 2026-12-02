@@ -202,6 +202,8 @@ Para manter o gráfico de tendência entre execuções, rode `mvn test` sem `cle
 ## CI
 
 - [`ci.yml`](../.github/workflows/ci.yml): roda este módulo a cada `push`/`pull_request` na `main`, junto com o `api-java-cucumber`.
+  O relatório Allure da última execução na `main` fica publicado em
+  https://lucasqualityassurance.github.io/qa-api-automation-framework/api-java/.
 - [`api-java.yml`](../.github/workflows/api-java.yml): pipeline dedicado, em stand-by. Roda manualmente pela aba
   **Actions** (escolha de ambiente e tag `smoke`/`regressao`) ou chamado por outro workflow:
 

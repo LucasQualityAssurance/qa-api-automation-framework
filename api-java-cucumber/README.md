@@ -240,7 +240,8 @@ O Cucumber também gera `target/cucumber-report/cucumber.html` e `cucumber.json`
 
 O workflow [`ci.yml`](../.github/workflows/ci.yml) roda este módulo a cada `push`/`pull_request` na `main`,
 em paralelo com o `api-java`, usando um Petstore próprio em container. Os relatórios Allure e Surefire ficam
-disponíveis como artefatos da execução.
+disponíveis como artefatos da execução, e os relatórios da última execução na `main` (Allure e HTML do Cucumber)
+ficam publicados em https://lucasqualityassurance.github.io/qa-api-automation-framework/.
 
 ## Anatomia de um cenário
 
