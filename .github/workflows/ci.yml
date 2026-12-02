@@ -1,3 +1,9 @@
+# CI dos dois modulos (api-java e api-java-cucumber)
+#
+# 1. tests   : roda os dois projetos ao mesmo tempo (matrix), cada um com um Petstore proprio
+# 2. publish : junta os relatorios Allure e publica no GitHub Pages um painel com o resultado
+#              dos dois projetos (link no README). So publica a partir da branch main.
+
 name: CI
 
 on:
@@ -18,8 +24,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
+env:
+  PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
 jobs:
-  api-tests:
+  tests:
     name: ${{ matrix.project }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -69,9 +81,35 @@ jobs:
       - name: Run tests
         run: mvn -B -ntp clean test -Denv=${{ env.TEST_ENV }}
 
+      # Recupera o historico do relatorio publicado para manter o grafico de tendencia do Allure
+      - name: Restore Allure history
+        if: always()
+        run: |
+          mkdir -p target/allure-results/history
+          for f in history.json history-trend.json duration-trend.json categories-trend.json retry-trend.json; do
+            curl -sf "${PAGES_URL}/${{ matrix.project }}/history/$f" -o "target/allure-results/history/$f" \
+              || echo "Sem historico anterior para $f"
+          done
+
       - name: Generate Allure report
         if: always()
         run: mvn -B -ntp allure:report
+
+      - name: Test summary
+        if: always()
+        run: |
+          FILE=target/site/allure-maven-plugin/widgets/summary.json
+          if [ ! -f "$FILE" ]; then
+            echo "### ${{ matrix.project }}: relatorio Allure nao encontrado" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### ${{ matrix.project }} - ambiente \`${TEST_ENV}\`"
+            echo ""
+            echo "| Total | Aprovados | Falhas | Ignorados | Duracao |"
+            echo "|-------|-----------|--------|-----------|---------|"
+            jq -r '"| \(.statistic.total) | \(.statistic.passed) | \(.statistic.failed + .statistic.broken) | \(.statistic.skipped) | \(((.time.duration // 0) / 1000) | floor)s |"' "$FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Allure report
         if: always()
@@ -79,6 +117,15 @@ jobs:
         with:
           name: allure-report-${{ matrix.project }}
           path: ${{ matrix.project }}/target/site/allure-maven-plugin
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload execution logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.project }}
+          path: ${{ matrix.project }}/target/logs
           if-no-files-found: ignore
           retention-days: 14
 
@@ -90,3 +137,61 @@ jobs:
           path: ${{ matrix.project }}/target/surefire-reports
           if-no-files-found: ignore
           retention-days: 14
+
+  publish:
+    name: Publicar resultados
+    needs: tests
+    # Publica mesmo quando ha falhas nos testes, mas nunca a partir de pull requests
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      pages: write
+      id-token: write
+
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Allure reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: allure-report-*
+          path: artifacts
+
+      - name: Build results site
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: bash .github/scripts/build-ci-site.sh artifacts site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Results link
+        run: |
+          {
+            echo "### Resultados publicados"
+            echo ""
+            echo "${{ steps.deploy.outputs.page_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
