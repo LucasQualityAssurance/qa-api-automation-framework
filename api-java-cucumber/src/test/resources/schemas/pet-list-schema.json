@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lista de Pets",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["id", "name", "photoUrls"],
+    "properties": {
+      "id": { "type": "integer" },
+      "name": { "type": "string" },
+      "photoUrls": { "type": "array", "items": { "type": "string" } },
+      "status": { "type": "string", "enum": ["available", "pending", "sold"] }
+    }
+  }
+}
