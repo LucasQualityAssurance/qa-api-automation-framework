@@ -10,12 +10,25 @@
 Framework de automação de testes de API para o [Swagger Petstore (OpenAPI 3)](https://github.com/swagger-api/swagger-petstore),
 com duas abordagens sobre a mesma API: testes em código com **JUnit 5** e cenários em **BDD com Cucumber**.
 
+## 📊 Resultados do CI
+
+**[➡️ Ver o resultado da última execução do CI (api-java e api-java-cucumber)](https://lucasqualityassurance.github.io/qa-api-automation-framework/)**
+
+| Projeto | Último resultado | Relatório |
+|---|---|---|
+| `api-java` | [![api-java](https://img.shields.io/endpoint?url=https%3A%2F%2Flucasqualityassurance.github.io%2Fqa-api-automation-framework%2Fapi-java%2Fbadge.json)](https://lucasqualityassurance.github.io/qa-api-automation-framework/api-java/) | [Allure](https://lucasqualityassurance.github.io/qa-api-automation-framework/api-java/) |
+| `api-java-cucumber` | [![api-java-cucumber](https://img.shields.io/endpoint?url=https%3A%2F%2Flucasqualityassurance.github.io%2Fqa-api-automation-framework%2Fapi-java-cucumber%2Fbadge.json)](https://lucasqualityassurance.github.io/qa-api-automation-framework/api-java-cucumber/) | [Allure](https://lucasqualityassurance.github.io/qa-api-automation-framework/api-java-cucumber/) |
+
+A página é atualizada automaticamente a cada execução do CI na `main`: os dois projetos rodam ao mesmo tempo
+e, ao final, o painel mostra total, aprovados, falhas e duração de cada um, com link para o relatório Allure completo.
+
 Este README é o guia geral: explica o que é cada projeto, como preparar a máquina, ligar a API,
 rodar os testes, ler os resultados e resolver os problemas mais comuns. Os detalhes de cada projeto
 (arquitetura, cobertura, logs e como criar novos testes) estão no README do próprio projeto.
 
 ## Sumário
 
+- [Resultados do CI](#-resultados-do-ci)
 - [Projetos](#projetos)
 - [Estrutura do repositório](#estrutura-do-repositório)
 - [API alvo](#api-alvo)
@@ -50,9 +63,12 @@ em cenários detalhados de **GET, PUT e DELETE**. A diferença está na forma de
 
 ```
 qa-api-automation-framework/
-├── .github/workflows/
-│   ├── ci.yml                 # pipeline principal: roda os dois projetos em paralelo (matrix)
-│   └── api-java.yml           # pipeline reutilizável do api-java (stand-by: manual ou workflow_call)
+├── .github/
+│   ├── workflows/
+│   │   ├── ci.yml             # pipeline principal: roda os dois projetos em paralelo e publica os resultados
+│   │   └── api-java.yml       # pipeline reutilizável do api-java (stand-by: manual ou workflow_call)
+│   └── scripts/
+│       └── build-ci-site.sh   # monta o painel de resultados publicado no GitHub Pages
 ├── api-java/                  # REST Assured + JUnit 5
 ├── api-java-cucumber/         # REST Assured + Cucumber (BDD)
 ├── .gitignore
@@ -277,8 +293,26 @@ As falhas são classificadas no Allure em categorias, para separar problema de a
 
 | Workflow | Quando roda | O que faz |
 |---|---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `push` e `pull_request` na `main`, e manualmente (`workflow_dispatch`, com escolha de ambiente) | Roda os dois projetos em paralelo (matrix), cada um com seu próprio Petstore em *service container*. Publica os relatórios Allure e Surefire como artefatos |
+| [`ci.yml`](.github/workflows/ci.yml) | `push` e `pull_request` na `main`, e manualmente (`workflow_dispatch`, com escolha de ambiente) | Roda os dois projetos em paralelo (matrix), cada um com seu próprio Petstore em *service container*. Publica o painel de resultados no GitHub Pages e os relatórios Allure, logs e Surefire como artefatos |
 | [`api-java.yml`](.github/workflows/api-java.yml) | Stand-by: apenas manual ou chamado por outro workflow (`workflow_call`) | Roda o `api-java` com escolha de ambiente e tag (`smoke`, `regressao`), gera um resumo na página da execução e publica relatório, resultados, logs e Surefire |
+
+Fluxo do `ci.yml`:
+
+```
+push na main
+   │
+   ├──► job api-java           (Petstore próprio) ──► testes ──► relatório Allure ─┐
+   │                                                                               ├──► job "Publicar resultados"
+   └──► job api-java-cucumber  (Petstore próprio) ──► testes ──► relatório Allure ─┘        │
+                                                                                            ▼
+                                                     GitHub Pages: painel + relatório Allure de cada projeto
+```
+
+- Os dois projetos rodam **ao mesmo tempo**, em jobs independentes: a falha de um não interrompe o outro.
+- O painel é publicado **mesmo quando há falhas**, para que o resultado possa ser analisado.
+- Execuções de `pull_request` rodam os testes, mas não alteram o painel publicado.
+- O histórico do Allure é mantido entre as execuções, então o gráfico de tendência mostra a evolução dos resultados.
+- O resumo de cada projeto (total, aprovados, falhas, duração) também aparece na página da execução, na aba **Actions**.
 
 Para rodar manualmente: aba **Actions** > escolha o workflow > **Run workflow** > selecione o ambiente.
 
