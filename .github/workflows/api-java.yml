@@ -1,0 +1,174 @@
+# Pipeline do modulo api-java (REST Assured + JUnit 5 + Allure)
+#
+# STAND-BY: este workflow nao dispara em push nem em pull request.
+# Ele roda apenas quando:
+#   - chamado por outro workflow (workflow_call), ex.: o CI unificado dos modulos
+#       jobs:
+#         api-java:
+#           uses: ./.github/workflows/api-java.yml
+#           with:
+#             env: dev
+#             groups: smoke
+#   - disparado manualmente pela aba Actions (workflow_dispatch)
+
+name: api-java
+
+on:
+  workflow_call:
+    inputs:
+      env:
+        description: "Ambiente de execucao (dev = Petstore em container)"
+        required: false
+        default: dev
+        type: string
+      groups:
+        description: "Tag JUnit a executar (smoke, regressao). Vazio = todos os testes"
+        required: false
+        default: ""
+        type: string
+    outputs:
+      passed:
+        description: "Quantidade de testes aprovados"
+        value: ${{ jobs.tests.outputs.passed }}
+      failed:
+        description: "Quantidade de testes com falha ou quebrados"
+        value: ${{ jobs.tests.outputs.failed }}
+
+  workflow_dispatch:
+    inputs:
+      env:
+        description: "Ambiente de execucao (dev = Petstore em container)"
+        required: true
+        default: dev
+        type: choice
+        options: [ dev, hml, prod ]
+      groups:
+        description: "Tag JUnit a executar"
+        required: true
+        default: todos
+        type: choice
+        options: [ todos, smoke, regressao ]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: api-java (${{ inputs.env || 'dev' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Petstore isolado por job: massa de dados limpa e sem dependencia da instancia publica
+    services:
+      petstore:
+        image: swaggerapi/petstore3:unstable
+        ports:
+          - 8080:8080
+
+    defaults:
+      run:
+        working-directory: api-java
+
+    env:
+      TEST_ENV: ${{ inputs.env || 'dev' }}
+      TEST_GROUPS: ${{ inputs.groups }}
+
+    outputs:
+      passed: ${{ steps.summary.outputs.passed }}
+      failed: ${{ steps.summary.outputs.failed }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: api-java/pom.xml
+
+      - name: Wait for Petstore
+        if: env.TEST_ENV == 'dev'
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8080/api/v3/pet/1 > /dev/null; then
+              echo "Petstore is up"; exit 0
+            fi
+            echo "Waiting for Petstore... ($i)"; sleep 2
+          done
+          echo "Petstore did not start in time"; exit 1
+
+      - name: Run tests
+        run: |
+          ARGS="-Denv=${TEST_ENV}"
+          if [ -n "${TEST_GROUPS}" ] && [ "${TEST_GROUPS}" != "todos" ]; then
+            ARGS="${ARGS} -Dgroups=${TEST_GROUPS}"
+          fi
+          echo "mvn clean test ${ARGS}"
+          mvn -B -ntp clean test ${ARGS}
+
+      - name: Generate Allure report
+        if: always()
+        run: mvn -B -ntp allure:report
+
+      - name: Test summary
+        id: summary
+        if: always()
+        run: |
+          FILE=target/site/allure-maven-plugin/widgets/summary.json
+          if [ ! -f "$FILE" ]; then
+            echo "Relatorio Allure nao encontrado" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          PASSED=$(jq '.statistic.passed' "$FILE")
+          FAILED=$(jq '.statistic.failed + .statistic.broken' "$FILE")
+          SKIPPED=$(jq '.statistic.skipped' "$FILE")
+          TOTAL=$(jq '.statistic.total' "$FILE")
+          DURATION=$(jq '(.time.duration // 0) / 1000 | floor' "$FILE")
+          echo "passed=${PASSED}" >> "$GITHUB_OUTPUT"
+          echo "failed=${FAILED}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### api-java - ambiente \`${TEST_ENV}\`"
+            echo ""
+            echo "| Total | Aprovados | Falhas | Ignorados | Duracao |"
+            echo "|-------|-----------|--------|-----------|---------|"
+            echo "| ${TOTAL} | ${PASSED} | ${FAILED} | ${SKIPPED} | ${DURATION}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-java-allure-report-${{ env.TEST_ENV }}
+          path: api-java/target/site/allure-maven-plugin
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-java-allure-results-${{ env.TEST_ENV }}
+          path: api-java/target/allure-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload execution logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-java-logs-${{ env.TEST_ENV }}
+          path: api-java/target/logs
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-java-surefire-reports-${{ env.TEST_ENV }}
+          path: api-java/target/surefire-reports
+          if-no-files-found: ignore
+          retention-days: 14
